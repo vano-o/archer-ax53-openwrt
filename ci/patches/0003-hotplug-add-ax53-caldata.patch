@@ -1,0 +1,40 @@
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+index 281a505..8c7e3e8 100644
+--- a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
++++ b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+@@ -7,6 +7,7 @@
+ board=$(board_name)
+ 
+ case "$FIRMWARE" in
++"ath11k/IPQ5018/hw1.0/board.bin"|\
+ "ath11k/IPQ5018/hw1.0/cal-ahb-c000000.wifi.bin")
+ 	case "$board" in
+ 	cmcc,mr3000d-ci)
+@@ -54,6 +55,9 @@ case "$FIRMWARE" in
+ 		ath11k_set_macflag
+ 		ath11k_remove_regdomain
+ 		;;
++	tplink,archer-ax53-v1)
++		caldata_extract "0:art" 0x1000 0x20000
++		;;
+ 	xiaomi,ax6000|\
+ 	xiaomi,redmi-ax5400)
+ 		caldata_extract "0:art" 0x1000 0x20000
+@@ -68,6 +72,7 @@ case "$FIRMWARE" in
+ 		;;
+ 	esac
+ 	;;
++"ath11k/QCN6122/hw1.0/board.bin"|\
+ "ath11k/QCN6122/hw1.0/cal-ahb-b00a040.wifi.bin")
+ 	case "$board" in
+ 	cmcc,mr3000d-ci)
+@@ -112,6 +117,9 @@ case "$FIRMWARE" in
+ 		ath11k_set_macflag
+ 		ath11k_remove_regdomain
+ 		;;
++	tplink,archer-ax53-v1)
++		caldata_extract "0:art" 0x26800 0x20000
++		;;
+ 	yuncore,ax830)
+ 		caldata_extract "0:ART" 0x4c000 0x20000
+ 		label_mac=$(mtd_get_mac_binary 0:ART 0)

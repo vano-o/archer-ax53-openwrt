@@ -1,0 +1,43 @@
+﻿# Variant B: 5 GHz STA on QCN6122 (phy1) + 2.4 GHz AP on IPQ5018 (phy0).
+# Two independent radios: no shared airtime, no shared vdev pool.
+# 2.4 GHz is crowded here, so HE20 only; channel 11 is co-channel with Keenetic.
+
+config wifi-device 'radio1'
+	option type 'mac80211'
+	option phy 'phy1'
+	option band '5g'
+	option channel '44'
+	option htmode 'HE80'
+	option country 'RU'
+	option cell_density '0'
+	option beacon_int '100'
+
+config wifi-iface 'sta5'
+	option device 'radio1'
+	option network 'wwan'
+	option mode 'sta'
+	option ssid 'UPSTREAM_5G'
+	option encryption 'psk2'
+	option key 'REPLACE_WITH_KEENETIC_PSK'
+	option ieee80211w '1'
+	option disassoc_low_ack '0'
+	option bgscan '0'
+
+config wifi-device 'radio0'
+	option type 'mac80211'
+	option phy 'phy0'
+	option band '2g'
+	option channel '11'
+	option htmode 'HE20'
+	option country 'RU'
+	option cell_density '0'
+
+config wifi-iface 'ap24'
+	option device 'radio0'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'AX53-24'
+	option encryption 'psk2'
+	option key 'REPLACE_WITH_AX53_PSK'
+	option ieee80211w '1'
+	option isolate '0'

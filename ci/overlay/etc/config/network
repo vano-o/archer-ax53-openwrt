@@ -1,0 +1,36 @@
+# AX53 v1 repeater, variant A (5 GHz STA -> 5 GHz AP).
+# Common part for variants A and B: Keenetic stays the only DHCP server,
+# no NAT, all Ethernet jacks are LAN, management IP is outside the Keenetic pool.
+
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config device 'br_lan'
+	option name 'br-lan'
+	option type 'bridge'
+	list ports 'wan'
+	list ports 'lan1'
+	list ports 'lan2'
+	list ports 'lan3'
+	list ports 'lan4'
+
+config interface 'lan'
+	option device 'br-lan'
+	option proto 'static'
+	option ipaddr '192.168.1.200'
+	option netmask '255.255.255.0'
+	option ip6assign '0'
+
+# Wireless client uplink to Keenetic Giga.
+config interface 'wwan'
+	option proto 'dhcp'
+	option hostname 'ax53-repeater'
+
+# relayd runs on lan+wwan; it is NOT an L2 bridge and has no IPv6 support.
+config interface 'relay'
+	option proto 'relay'
+	list network 'lan'
+	list network 'wwan'

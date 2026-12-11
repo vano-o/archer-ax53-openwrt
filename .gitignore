@@ -1,0 +1,19 @@
+# Build outputs
+*.bin
+*.ubi
+*.itb
+*.img
+*.tar
+*.tar.gz
+*.log
+
+# Local calibration and backups — never commit
+art/
+nand/
+caldata/
+*.bak
+
+# Local OpenWrt tree and config
+openwrt/
+.config
+.config.old

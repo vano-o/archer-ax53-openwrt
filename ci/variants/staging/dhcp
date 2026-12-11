@@ -1,0 +1,33 @@
+# AX53 v1 — staging DHCP: enabled on purpose.
+# On the first boot the PC has no route to the device (the stock SSID is gone),
+# so the laptop must get an address over Ethernet from OpenWrt itself.
+# This server disappears in variants/a and variants/b, where Keenetic is the
+# only DHCP server.
+
+config dnsmasq 'dnsmasq'
+	option domainneeded '1'
+	option localise_queries '1'
+	option rebind_protection '1'
+	option expandhosts '1'
+	option authoritative '1'
+	option readethers '1'
+	option leasefile '/tmp/dhcp.leases'
+	option resolvfile '/tmp/resolv.conf.d/resolv.conf.auto'
+	option localservice '1'
+	option ednspacket_max '1232'
+
+config dhcp 'lan'
+	option interface 'lan'
+	option start '100'
+	option limit '50'
+	option leasetime '1h'
+	option dhcpv4 'server'
+	option dhcpv6 'disabled'
+	option ra 'disabled'
+	option ndp 'disabled'
+
+config odhcpd 'odhcpd'
+	option maindhcp '0'
+	option leasefile '/tmp/hosts/odhcpd'
+	option leasetrigger '/usr/sbin/odhcpd-update'
+	option loglevel '4'

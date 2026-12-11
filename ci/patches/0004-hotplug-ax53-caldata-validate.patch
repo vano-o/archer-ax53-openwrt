@@ -1,0 +1,88 @@
+diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+index 8c7e3e8..a5e72ea 100644
+--- a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
++++ b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+@@ -1,9 +1,63 @@
+ #!/bin/sh
+ 
+-[ -e /lib/firmware/$FIRMWARE ] && exit 0
+-
+ . /lib/functions/caldata.sh
+ 
++if [ -e /lib/firmware/$FIRMWARE ]; then
++	case "$(board_name)" in
++	tplink,archer-ax53-v1)
++		# never trust a stale file, it is re-validated and rewritten below
++		rm -f "/lib/firmware/$FIRMWARE"
++		;;
++	*)
++		exit 0
++		;;
++	esac
++fi
++
++# Extract the ART window for AX53 and only publish it when the structural
++# checks pass. On mismatch nothing is written to /lib/firmware, so ath11k
++# fails to load the radio instead of handing unverified data to the Q6.
++ax53_caldata() {
++	local off=$1
++	local size=$2
++	local tmp=/tmp/ax53-caldata.bin
++	local mtd got magic
++
++	[ $((off % 512)) -eq 0 ] || {
++		logger -t ath11k-caldata "AX53: offset 0x$(printf %x "$off") is not 512-byte aligned"
++		return 1
++	}
++
++	mtd=$(find_mtd_chardev "0:art")
++	if [ -z "$mtd" ]; then
++		logger -t ath11k-caldata "AX53: no MTD char device for 0:art"
++		return 1
++	fi
++
++	rm -f "$tmp"
++	if ! dd if="$mtd" of="$tmp" bs=512 skip=$((off / 512)) count=$((size / 512)) 2>/dev/null; then
++		logger -t ath11k-caldata "AX53: read error at ART+0x$(printf %x "$off")"
++		rm -f "$tmp"
++		return 1
++	fi
++
++	got=$(wc -c < "$tmp")
++	if [ "$got" -ne "$size" ]; then
++		logger -t ath11k-caldata "AX53: short read at ART+0x$(printf %x "$off"): $got of $size bytes"
++		rm -f "$tmp"
++		return 1
++	fi
++
++	magic=$(od -An -tx1 -N4 "$tmp" | tr -d ' \n')
++	if [ "$magic" != "01000404" ]; then
++		logger -t ath11k-caldata "AX53: bad magic at ART+0x$(printf %x "$off"): $magic (expected 01000404)"
++		rm -f "$tmp"
++		return 1
++	fi
++
++	mv -f "$tmp" "/lib/firmware/$FIRMWARE"
++}
++
+ board=$(board_name)
+ 
+ case "$FIRMWARE" in
+@@ -56,7 +110,7 @@ case "$FIRMWARE" in
+ 		ath11k_remove_regdomain
+ 		;;
+ 	tplink,archer-ax53-v1)
+-		caldata_extract "0:art" 0x1000 0x20000
++		ax53_caldata 0x1000 0x20000 || exit 1
+ 		;;
+ 	xiaomi,ax6000|\
+ 	xiaomi,redmi-ax5400)
+@@ -118,7 +172,7 @@ case "$FIRMWARE" in
+ 		ath11k_remove_regdomain
+ 		;;
+ 	tplink,archer-ax53-v1)
+-		caldata_extract "0:art" 0x26800 0x20000
++		ax53_caldata 0x26800 0x20000 || exit 1
+ 		;;
+ 	yuncore,ax830)
+ 		caldata_extract "0:ART" 0x4c000 0x20000

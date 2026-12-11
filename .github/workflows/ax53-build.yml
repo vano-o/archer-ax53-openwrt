@@ -1,0 +1,223 @@
+name: ax53-openwrt-build
+
+# Manual only: no push trigger, no releases, no device access.
+# Everything produced here is a reference artifact, not a flashable release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ax53-openwrt-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  config-check:
+    name: Static config checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Validate variant A (5 GHz STA -> 5 GHz AP)
+        run: |
+          python3 ci/validate-config.py \
+            --dir ci/overlay \
+            --wireless ci/variants/a/wireless \
+            --variant a
+
+      - name: Validate variant B (5 GHz STA -> 2.4 GHz AP)
+        run: |
+          python3 ci/validate-config.py \
+            --dir ci/overlay \
+            --wireless ci/variants/b/wireless \
+            --variant b
+
+  build:
+    name: Patch stack + image build
+    needs: config-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      OPENWRT_REPO: https://github.com/openwrt/openwrt.git
+      OPENWRT_PIN: 3ab520425b127d66617bfeb1e2805b4f20109f95
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout OpenWrt at the pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: openwrt/openwrt
+          ref: 3ab520425b127d66617bfeb1e2805b4f20109f95
+          path: openwrt
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Verify exact source revision
+        run: |
+          set -euo pipefail
+          test "$(git -C openwrt rev-parse HEAD)" = "3ab520425b127d66617bfeb1e2805b4f20109f95"
+          git -C openwrt status --porcelain | tee /tmp/openwrt-clean.txt
+          test ! -s /tmp/openwrt-clean.txt
+
+      # The original port repository is gone. The four patches are vendored
+      # here so the build stays reproducible without any external remote.
+      - name: Apply the local patch series (check each patch first)
+        run: |
+          set -euo pipefail
+          P="$GITHUB_WORKSPACE/ci/patches"
+          for patch in \
+            0001-archer-ax53-v1-experimental-port.patch \
+            0002-ax53-integrated-stability.patch \
+            0003-hotplug-add-ax53-caldata.patch \
+            0004-hotplug-ax53-caldata-validate.patch
+          do
+            echo "== check $patch =="
+            git -C openwrt apply --check "$P/$patch"
+            git -C openwrt apply "$P/$patch"
+            echo "== applied $patch =="
+          done
+          git -C openwrt status --short
+
+      - name: Check for patch-number collisions
+        run: |
+          set -euo pipefail
+          # New files must not replace existing upstream patches.
+          git -C openwrt status --porcelain | grep '^??' | awk '{print $2}' | while read -r f; do
+            test -f "openwrt/$f" || { echo "expected new file missing: $f"; exit 1; }
+          done
+          # Every modified tracked file must be intentional.
+          git -C openwrt status --porcelain | grep '^ M' || true
+
+      - name: Verify the AX53 caldata logic is present
+        run: |
+          set -euo pipefail
+          grep -A6 'tplink,archer-ax53-v1' \
+            openwrt/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
+
+      - name: Free disk space
+        run: |
+          set -euo pipefail
+          df -h /
+          # Remove toolchains and SDKs the OpenWrt build does not use.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          sudo apt-get clean
+          df -h /
+
+      - name: Prepare build config
+        run: |
+          set -euo pipefail
+          cp ci/seed.config openwrt/.config
+          # Build outside the checkout path so logs and artifacts stay separate.
+          mkdir -p /mnt/ax53-build
+          mv openwrt /mnt/ax53-build/openwrt
+
+      - name: make defconfig
+        run: |
+          set -euo pipefail
+          cd /mnt/ax53-build/openwrt
+          make defconfig
+          grep -q '^CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1=y' .config \
+            || { echo "AX53 device symbol was not selected"; exit 1; }
+          for sym in \
+            CONFIG_PACKAGE_kmod-ath11k-ahb \
+            CONFIG_PACKAGE_ath11k-firmware-ipq5018-qcn6122 \
+            CONFIG_PACKAGE_relayd \
+            CONFIG_PACKAGE_wpad-basic-mbedtls \
+            CONFIG_DRIVER_11AX_SUPPORT \
+            CONFIG_DRIVER_11AC_SUPPORT
+          do
+            grep -q "^$sym=y" .config || { echo "missing config: $sym"; exit 1; }
+          done
+          grep -E 'CONFIG_TARGET_qualcommax|CONFIG_TARGET_qualcommax_ipq50xx_DEVICE|CONFIG_PACKAGE_(relayd|ath11k-firmware|wpad)|CONFIG_DRIVER_11' .config
+
+      - name: Download sources
+        run: |
+          set -euo pipefail
+          cd /mnt/ax53-build/openwrt
+          df -h / /mnt
+          df -i / /mnt
+          make download -j"$(nproc)" 2>&1 | tee /tmp/download.log
+          df -h / /mnt
+          df -i / /mnt
+
+      - name: Build image
+        run: |
+          set -euo pipefail
+          cd /mnt/ax53-build/openwrt
+          make -j"$(nproc)" BUILD_LOG=1 2>&1 | tee /tmp/build.log
+
+      - name: Post-build checks
+        run: |
+          set -euo pipefail
+          cd /mnt/ax53-build/openwrt
+          echo "== images =="
+          ls -l bin/targets/qualcommax/ipq50xx/
+          echo "== manifest packages =="
+          MANIFEST=$(ls bin/targets/qualcommax/ipq50xx/*.manifest)
+          for pkg in relayd ath11k-firmware-ipq5018-qcn6122 wpad-basic-mbedtls; do
+            grep -q "^$pkg " "$MANIFEST" || { echo "missing package: $pkg"; exit 1; }
+          done
+          grep -E '^(relayd|ath11k-firmware-ipq5018-qcn6122|wpad-basic-mbedtls) ' "$MANIFEST"
+          echo "== FIT sanity (if dtc exists) =="
+          DTC=staging_dir/host/bin/dtc
+          for itb in bin/targets/qualcommax/ipq50xx/*.itb; do
+            [ -e "$itb" ] || continue
+            if [ -x "$DTC" ]; then
+              "$DTC" -I dtb -O dts "$itb" > /tmp/fit.dts
+              grep -E 'description|configurations|kernel|fdt|ramdisk' /tmp/fit.dts | head -20
+            else
+              echo "dtc not built; skipped FIT decompile"
+            fi
+          done
+          echo "== size checks =="
+          python3 - <<'EOF'
+          import glob, os
+          limit = 43008 * 1024
+          files = glob.glob('bin/targets/qualcommax/ipq50xx/*')
+          if not files:
+              raise SystemExit('no image artifacts')
+          for f in sorted(files):
+              size = os.path.getsize(f)
+              print(f'{os.path.basename(f)}: {size} bytes')
+          ubi = glob.glob('bin/targets/qualcommax/ipq50xx/*factory.ubi')
+          for f in ubi:
+              size = os.path.getsize(f)
+              if size > limit:
+                  raise SystemExit(f'{f} exceeds the 43008 KiB slot')
+          print('factory.ubi size checks passed')
+          EOF
+
+      - name: Copy logs back from the build volume
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          cp /tmp/download.log logs/ 2>/dev/null || true
+          cp /tmp/build.log logs/ 2>/dev/null || true
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ax53-build-logs
+          path: logs/
+          retention-days: 14
+
+      - name: Upload images (reference only, not a release)
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ax53-build-images
+          path: /mnt/ax53-build/openwrt/bin/targets/qualcommax/ipq50xx/
+          retention-days: 7

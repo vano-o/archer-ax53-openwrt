@@ -1,0 +1,34 @@
+﻿# Variant A: one radio (QCN6122, phy1), STA + AP on the same channel.
+# Keenetic must stay on channel 44 / 80 MHz; mac80211 requires the AP and the
+# STA BSS to use the same channel and the same beacon interval.
+
+config wifi-device 'radio1'
+	option type 'mac80211'
+	option phy 'phy1'
+	option band '5g'
+	option channel '44'
+	option htmode 'HE80'
+	option country 'RU'
+	option cell_density '0'
+	option beacon_int '100'
+
+config wifi-iface 'sta5'
+	option device 'radio1'
+	option network 'wwan'
+	option mode 'sta'
+	option ssid 'UPSTREAM_5G'
+	option encryption 'psk2'
+	option key 'REPLACE_WITH_KEENETIC_PSK'
+	option ieee80211w '1'
+	option disassoc_low_ack '0'
+	option bgscan '0'
+
+config wifi-iface 'ap5'
+	option device 'radio1'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'AX53-5G'
+	option encryption 'psk2'
+	option key 'REPLACE_WITH_AX53_PSK'
+	option ieee80211w '1'
+	option isolate '0'

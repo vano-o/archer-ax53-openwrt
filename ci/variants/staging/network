@@ -1,0 +1,29 @@
+# AX53 v1 — staging config for the very first OpenWrt boot.
+# Purpose: keep the device on a subnet that cannot collide with Keenetic
+# (192.168.1.1/24) until the port is proven. No relayd, no STA uplink,
+# no NAT: this image only has to boot, bring up both radios and answer on
+# 192.168.2.1.
+#
+# Switch to variants/a (or b) only after the staging checks pass.
+
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config device 'br_lan'
+	option name 'br-lan'
+	option type 'bridge'
+	list ports 'wan'
+	list ports 'lan1'
+	list ports 'lan2'
+	list ports 'lan3'
+	list ports 'lan4'
+
+config interface 'lan'
+	option device 'br-lan'
+	option proto 'static'
+	option ipaddr '192.168.2.1'
+	option netmask '255.255.255.0'
+	option ip6assign '0'

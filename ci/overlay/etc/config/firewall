@@ -1,0 +1,53 @@
+# Forwarding only: no masquerade, no double NAT.
+# lan  = local clients, AP and all Ethernet jacks
+# wwan = wireless STA uplink to Keenetic
+
+config defaults
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option synflood_protect '1'
+
+config zone 'lan'
+	option name 'lan'
+	list network 'lan'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone 'wwan'
+	option name 'wwan'
+	list network 'wwan'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '0'
+	option mtu_fix '0'
+
+config forwarding 'lan_to_wwan'
+	option src 'lan'
+	option dest 'wwan'
+
+config forwarding 'wwan_to_lan'
+	option src 'wwan'
+	option dest 'lan'
+
+# AX53 itself must be able to renew its DHCP lease on wwan.
+config rule 'allow_dhcp_renew'
+	option name 'Allow-DHCP-Renew'
+	option src 'wwan'
+	option proto 'udp'
+	option dest_port '68'
+	option target 'ACCEPT'
+	option family 'ipv4'
+
+config rule 'allow_ping'
+	option name 'Allow-Ping'
+	option src 'wwan'
+	option proto 'icmp'
+	option icmp_type 'echo-request'
+	option family 'ipv4'
+	option target 'ACCEPT'
+
+config include 'firewall_user'
+	option path '/etc/firewall.user'
