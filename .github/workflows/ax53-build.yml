@@ -223,7 +223,7 @@ jobs:
           python3 ../ci/check-fit.py "$ITB" --expect-config config@mp02.1 | tee /tmp/check-fit.log
           UBI=$(ls bin/targets/qualcommax/ipq50xx/*factory.ubi | head -n1)
           python3 ../ci/check-ubi.py "$UBI" --expect kernel,rootfs | tee /tmp/check-ubi.log
-          (cd bin/targets/qualcommax/ipq50xx && find . -maxdepth 1 -type f -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS && cat SHA256SUMS)
+          (cd bin/targets/qualcommax/ipq50xx && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS && cat SHA256SUMS)
       - name: Copy logs back from the build volume
         if: always()
         run: |
