@@ -22,6 +22,8 @@ uplink STA and a 2.4 GHz AP.
 | `ci/variants/staging/` | First-boot config on `192.168.2.1/24` (no STA, no relayd) |
 | `ci/validate-config.py` | Static UCI invariants check (stdlib only) |
 | `ci/check-art.py` | Read-only structural check of an AX53 ART dump |
+| `ci/check-fit.py` | Read-only FIT parser: config node, image references, embedded hashes |
+| `ci/check-ubi.py` | Read-only UBI image check: EC/VID CRCs, volume table, bounds |
 | `.github/workflows/ax53-build.yml` | Manual GitHub Actions build at a pinned OpenWrt commit |
 
 ## Build
@@ -38,6 +40,19 @@ The workflow is manual (`workflow_dispatch`) and uses a standard
 Artifacts are **reference artifacts**. They are useful to inspect the FIT,
 the manifest and the initramfs, but the NAND image must not be written to a
 device on the strength of a CI artifact alone.
+
+Local read-only checks that work on Windows/Linux without dumpimage:
+
+```sh
+python3 ci/check-fit.py openwrt-...-initramfs-uImage.itb --expect-config config@mp02.1
+python3 ci/check-ubi.py openwrt-...-squashfs-factory.ubi --expect kernel,rootfs
+python3 ci/check-art.py ART.bin
+```
+
+`check-fit.py` verifies the FDT structure, the expected configuration node,
+image references and every embedded CRC32/SHA1/SHA256 value. `check-ubi.py`
+verifies erase-counter/VID header CRCs, the volume table and the image bounds.
+Neither tool proves that the image boots.
 
 ## Hardware facts used by the recipes
 
