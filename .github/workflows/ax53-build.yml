@@ -138,6 +138,19 @@ jobs:
           done
           grep -E 'CONFIG_TARGET_qualcommax|CONFIG_TARGET_qualcommax_ipq50xx_DEVICE|CONFIG_PACKAGE_(relayd|ath11k-firmware|wpad)|CONFIG_DRIVER_11' .config
 
+      - name: Verify seed symbols survived defconfig
+        run: |
+          set -euo pipefail
+          cd openwrt
+          grep -E '^CONFIG_[A-Za-z0-9_]+=' ../ci/seed.config | cut -d= -f1 | sort -u > /tmp/seed.syms
+          echo "seed symbols: $(wc -l < /tmp/seed.syms)"
+          while IFS= read -r sym; do
+            if ! grep -q "^$sym=y$" .config; then
+              echo "FAIL: seed symbol is not =y after defconfig: $sym ($(grep "^$sym=" .config || echo absent))"
+              exit 1
+            fi
+          done < /tmp/seed.syms
+          echo "all seed symbols are =y in .config"
       - name: Restore ccache
         uses: actions/cache@v4
         with:
