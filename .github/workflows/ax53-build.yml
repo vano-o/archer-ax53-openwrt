@@ -182,10 +182,10 @@ jobs:
           ls -l bin/targets/qualcommax/ipq50xx/
           echo "== manifest packages =="
           MANIFEST=$(ls bin/targets/qualcommax/ipq50xx/*.manifest)
-          for pkg in relayd ath11k-firmware-ipq5018-qcn6122 wpad-basic-mbedtls; do
+          for pkg in relayd ath11k-firmware-ipq5018-qcn6122 wpad-basic-mbedtls kmod-ath11k-ahb; do
             grep -q "^$pkg " "$MANIFEST" || { echo "missing package: $pkg"; exit 1; }
           done
-          grep -E '^(relayd|ath11k-firmware-ipq5018-qcn6122|wpad-basic-mbedtls) ' "$MANIFEST"
+          grep -E '^(relayd|ath11k-firmware-ipq5018-qcn6122|wpad-basic-mbedtls|kmod-ath11k-ahb) ' "$MANIFEST"
           echo "== FIT sanity (if dtc exists) =="
           DTC=staging_dir/host/bin/dtc
           for itb in bin/targets/qualcommax/ipq50xx/*.itb; do
@@ -223,7 +223,7 @@ jobs:
           python3 ../ci/check-fit.py "$ITB" --expect-config config@mp02.1 | tee /tmp/check-fit.log
           UBI=$(ls bin/targets/qualcommax/ipq50xx/*factory.ubi | head -n1)
           python3 ../ci/check-ubi.py "$UBI" --expect kernel,rootfs | tee /tmp/check-ubi.log
-          (cd bin/targets/qualcommax/ipq50xx && sha256sum * | tee SHA256SUMS)
+          (cd bin/targets/qualcommax/ipq50xx && find . -maxdepth 1 -type f -printf '%f\n' | sort | xargs -r sha256sum > SHA256SUMS && cat SHA256SUMS)
       - name: Copy logs back from the build volume
         if: always()
         run: |
@@ -244,7 +244,7 @@ jobs:
           retention-days: 14
 
       - name: Upload images (reference only, not a release)
-        if: success()
+        if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: ax53-build-images
