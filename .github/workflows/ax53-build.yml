@@ -1,4 +1,4 @@
-name: ax53-openwrt-build
+﻿name: ax53-openwrt-build
 
 # Manual only: no push trigger, no releases, no device access.
 # Everything produced here is a reference artifact, not a flashable release.
@@ -118,14 +118,11 @@ jobs:
         run: |
           set -euo pipefail
           cp ci/seed.config openwrt/.config
-          # Build outside the checkout path so logs and artifacts stay separate.
-          mkdir -p /mnt/ax53-build
-          mv openwrt /mnt/ax53-build/openwrt
 
       - name: make defconfig
         run: |
           set -euo pipefail
-          cd /mnt/ax53-build/openwrt
+          cd openwrt
           make defconfig
           grep -q '^CONFIG_TARGET_qualcommax_ipq50xx_DEVICE_tplink_archer-ax53-v1=y' .config \
             || { echo "AX53 device symbol was not selected"; exit 1; }
@@ -144,23 +141,23 @@ jobs:
       - name: Download sources
         run: |
           set -euo pipefail
-          cd /mnt/ax53-build/openwrt
-          df -h / /mnt
-          df -i / /mnt
+          cd openwrt
+          df -h /
+          df -i /
           make download -j"$(nproc)" 2>&1 | tee /tmp/download.log
-          df -h / /mnt
-          df -i / /mnt
+          df -h /
+          df -i /
 
       - name: Build image
         run: |
           set -euo pipefail
-          cd /mnt/ax53-build/openwrt
+          cd openwrt
           make -j"$(nproc)" BUILD_LOG=1 2>&1 | tee /tmp/build.log
 
       - name: Post-build checks
         run: |
           set -euo pipefail
-          cd /mnt/ax53-build/openwrt
+          cd openwrt
           echo "== images =="
           ls -l bin/targets/qualcommax/ipq50xx/
           echo "== manifest packages =="
@@ -219,5 +216,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ax53-build-images
-          path: /mnt/ax53-build/openwrt/bin/targets/qualcommax/ipq50xx/
+          path: openwrt/bin/targets/qualcommax/ipq50xx/
           retention-days: 7
