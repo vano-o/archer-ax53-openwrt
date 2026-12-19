@@ -151,13 +151,6 @@ jobs:
             fi
           done < /tmp/seed.syms
           echo "all seed symbols are =y in .config"
-      - name: Restore ccache
-        uses: actions/cache@v4
-        with:
-          path: openwrt/.ccache
-          key: ax53-ccache-${{ hashFiles('ci/patches/*.patch', 'ci/seed.config') }}-${{ github.run_id }}
-          restore-keys: |
-            ax53-ccache-
       - name: Download sources
         run: |
           set -euo pipefail
@@ -169,13 +162,14 @@ jobs:
           df -i /
 
       - name: Build image
+        id: build
         run: |
           set -euo pipefail
           cd openwrt
           make -j"$(nproc)" BUILD_LOG=1 2>&1 | tee /tmp/build.log
 
       - name: Show build error (verbose retry)
-        if: failure()
+        if: failure() && steps.build.outcome == 'failure'
         run: |
           set -uo pipefail
           cd openwrt
@@ -230,12 +224,6 @@ jobs:
           UBI=$(ls bin/targets/qualcommax/ipq50xx/*factory.ubi | head -n1)
           python3 ../ci/check-ubi.py "$UBI" --expect kernel,rootfs | tee /tmp/check-ubi.log
           (cd bin/targets/qualcommax/ipq50xx && sha256sum * | tee SHA256SUMS)
-      - name: Save ccache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: openwrt/.ccache
-          key: ax53-ccache-${{ hashFiles('ci/patches/*.patch', 'ci/seed.config') }}-${{ github.run_id }}
       - name: Copy logs back from the build volume
         if: always()
         run: |
