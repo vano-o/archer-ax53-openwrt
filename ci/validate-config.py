@@ -23,18 +23,21 @@ WARN = []
 def parse_uci(path):
     sections = []
     cur = None
-    for raw in Path(path).read_text(encoding="utf-8").splitlines():
+    for lineno, raw in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        m = re.match(r"config\s+(\S+)(?:\s+'([^']*)')?", line)
+        m = re.match(r"config\s+(\S+)(?:\s+(?:'([^']*)'|\"([^\"]*)\"|(\S+)))?", line)
         if m:
-            cur = {"type": m.group(1), "name": m.group(2), "opts": {}, "lists": {}}
+            name = next((g for g in m.groups()[1:] if g is not None), None)
+            cur = {"type": m.group(1), "name": name, "opts": {}, "lists": {}}
             sections.append(cur)
             continue
         m = re.match(r"(option|list)\s+(\S+)\s+(.*)$", line)
-        if not m or cur is None:
-            continue
+        if not m:
+            raise ValueError(f"{path}:{lineno}: malformed UCI line: {line[:80]!r}")
+        if cur is None:
+            raise ValueError(f"{path}:{lineno}: option/list outside a section")
         kind, key, val = m.groups()
         val = val.strip()
         if len(val) >= 2 and val[0] == val[-1] and val[0] in "'\"":
@@ -74,10 +77,22 @@ def main():
     args = ap.parse_args()
 
     base = Path(args.dir)
-    net = parse_uci(base / "etc/config/network")
-    dhcp = parse_uci(base / "etc/config/dhcp")
-    fw = parse_uci(base / "etc/config/firewall")
-    wl = parse_uci(args.wireless)
+    for p in (base / "etc/config/network", base / "etc/config/dhcp",
+              base / "etc/config/firewall", Path(args.wireless)):
+        if p.exists() and p.read_bytes().startswith(b"\xef\xbb\xbf"):
+            FAIL.append(f"UTF-8 BOM detected in {p}")
+
+    def load_uci(p):
+        try:
+            return parse_uci(p)
+        except (ValueError, OSError) as exc:
+            FAIL.append(str(exc))
+            return []
+
+    net = load_uci(base / "etc/config/network")
+    dhcp = load_uci(base / "etc/config/dhcp")
+    fw = load_uci(base / "etc/config/firewall")
+    wl = load_uci(Path(args.wireless))
 
     # --- network -----------------------------------------------------------
     lan = one(net, "interface", "lan", "missing interface 'lan'")

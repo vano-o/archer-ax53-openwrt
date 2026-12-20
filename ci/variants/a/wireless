@@ -1,4 +1,4 @@
-﻿# Variant A: one radio (QCN6122, phy1), STA + AP on the same channel.
+# Variant A: one radio (QCN6122, phy1), STA + AP on the same channel.
 # Keenetic must stay on channel 44 / 80 MHz; mac80211 requires the AP and the
 # STA BSS to use the same channel and the same beacon interval.
 

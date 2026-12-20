@@ -1,4 +1,4 @@
-﻿# Variant B: 5 GHz STA on QCN6122 (phy1) + 2.4 GHz AP on IPQ5018 (phy0).
+# Variant B: 5 GHz STA on QCN6122 (phy1) + 2.4 GHz AP on IPQ5018 (phy0).
 # Two independent radios: no shared airtime, no shared vdev pool.
 # 2.4 GHz is crowded here, so HE20 only; channel 11 is co-channel with Keenetic.
 
