@@ -1,19 +1,16 @@
-diff --git a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
-index 8c7e3e8..a5e72ea 100644
 --- a/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
 +++ b/target/linux/qualcommax/ipq50xx/base-files/etc/hotplug.d/firmware/11-ath11k-caldata
-@@ -1,9 +1,63 @@
+@@ -1,8 +1,126 @@
  #!/bin/sh
- 
+
 -[ -e /lib/firmware/$FIRMWARE ] && exit 0
 -
  . /lib/functions/caldata.sh
- 
++
 +if [ -e /lib/firmware/$FIRMWARE ]; then
 +	case "$(board_name)" in
 +	tplink,archer-ax53-v1)
-+		# never trust a stale file, it is re-validated and rewritten below
-+		rm -f "/lib/firmware/$FIRMWARE"
++		# keep an existing target until the new validated file is ready
 +		;;
 +	*)
 +		exit 0
@@ -24,10 +21,29 @@ index 8c7e3e8..a5e72ea 100644
 +# Extract the ART window for AX53 and only publish it when the structural
 +# checks pass. On mismatch nothing is written to /lib/firmware, so ath11k
 +# fails to load the radio instead of handing unverified data to the Q6.
++ax53_target_valid() {
++	local target=$1
++	local size_dec=$2
++	local got magic
++
++	[ -f "$target" ] || return 1
++	if ! got=$(wc -c < "$target" 2>/dev/null); then
++		return 1
++	fi
++	[ "$got" = "$size_dec" ] || return 1
++	if ! magic=$(hexdump -v -n 4 -e '1/1 "%02x"' "$target" 2>/dev/null); then
++		return 1
++	fi
++	[ "$magic" = "01000404" ]
++}
++
 +ax53_caldata() {
 +	local off=$1
 +	local size=$2
-+	local tmp=/tmp/ax53-caldata.bin
++	local target="/lib/firmware/$FIRMWARE"
++	local dir="${target%/*}"
++	local size_dec=$((size))
++	local tmp=""
 +	local mtd got magic
 +
 +	[ $((off % 512)) -eq 0 ] || {
@@ -35,40 +51,85 @@ index 8c7e3e8..a5e72ea 100644
 +		return 1
 +	}
 +
++	[ "$size_dec" -gt 0 ] && [ $((size_dec % 512)) -eq 0 ] || {
++		logger -t ath11k-caldata "AX53: invalid window size 0x$(printf %x "$size_dec")"
++		return 1
++	}
++
++	if [ -e "$target" ] && [ ! -f "$target" ]; then
++		logger -t ath11k-caldata "AX53: target $target is not a regular file"
++		return 1
++	fi
++	if [ -f "$target" ]; then
++		if ! ax53_target_valid "$target" "$size_dec"; then
++			logger -t ath11k-caldata "AX53: removing invalid existing $FIRMWARE"
++			rm -f "$target" || {
++				logger -t ath11k-caldata "AX53: cannot remove invalid existing $FIRMWARE"
++				return 1
++			}
++		fi
++	fi
++
 +	mtd=$(find_mtd_chardev "0:art")
 +	if [ -z "$mtd" ]; then
 +		logger -t ath11k-caldata "AX53: no MTD char device for 0:art"
 +		return 1
 +	fi
 +
-+	rm -f "$tmp"
-+	if ! dd if="$mtd" of="$tmp" bs=512 skip=$((off / 512)) count=$((size / 512)) 2>/dev/null; then
++	tmp=$(mktemp "$dir/.ax53-caldata.XXXXXX") || {
++		logger -t ath11k-caldata "AX53: cannot create temporary file in $dir"
++		return 1
++	}
++	trap '[ -n "$tmp" ] && rm -f "$tmp"' HUP INT TERM
++
++	if ! dd if="$mtd" of="$tmp" bs=512 skip=$((off / 512)) count=$((size_dec / 512)) 2>/dev/null; then
 +		logger -t ath11k-caldata "AX53: read error at ART+0x$(printf %x "$off")"
 +		rm -f "$tmp"
++		trap - HUP INT TERM
 +		return 1
 +	fi
 +
-+	got=$(wc -c < "$tmp")
-+	if [ "$got" -ne "$size" ]; then
-+		logger -t ath11k-caldata "AX53: short read at ART+0x$(printf %x "$off"): $got of $size bytes"
++	if ! got=$(wc -c < "$tmp" 2>/dev/null); then
++		logger -t ath11k-caldata "AX53: cannot read size at ART+0x$(printf %x "$off")"
 +		rm -f "$tmp"
++		trap - HUP INT TERM
++		return 1
++	fi
++	if [ "$got" != "$size_dec" ]; then
++		logger -t ath11k-caldata "AX53: short read at ART+0x$(printf %x "$off"): ${got:-0} of $size_dec bytes"
++		rm -f "$tmp"
++		trap - HUP INT TERM
 +		return 1
 +	fi
 +
-+	magic=$(od -An -tx1 -N4 "$tmp" | tr -d ' \n')
++	if ! magic=$(hexdump -v -n 4 -e '1/1 "%02x"' "$tmp" 2>/dev/null); then
++		logger -t ath11k-caldata "AX53: hexdump failed at ART+0x$(printf %x "$off")"
++		rm -f "$tmp"
++		trap - HUP INT TERM
++		return 1
++	fi
 +	if [ "$magic" != "01000404" ]; then
-+		logger -t ath11k-caldata "AX53: bad magic at ART+0x$(printf %x "$off"): $magic (expected 01000404)"
++		logger -t ath11k-caldata "AX53: bad magic at ART+0x$(printf %x "$off"): ${magic:-<empty>} (expected 01000404)"
 +		rm -f "$tmp"
++		trap - HUP INT TERM
 +		return 1
 +	fi
 +
-+	mv -f "$tmp" "/lib/firmware/$FIRMWARE"
-+}
++	if ! mv -f "$tmp" "$target"; then
++		logger -t ath11k-caldata "AX53: failed to publish $FIRMWARE"
++		rm -f "$tmp"
++		trap - HUP INT TERM
++		return 1
++	fi
 +
++	tmp=""
++	trap - HUP INT TERM
++	return 0
++}
+
  board=$(board_name)
- 
- case "$FIRMWARE" in
-@@ -56,7 +110,7 @@ case "$FIRMWARE" in
+
+@@ -56,7 +174,7 @@
  		ath11k_remove_regdomain
  		;;
  	tplink,archer-ax53-v1)
@@ -77,7 +138,7 @@ index 8c7e3e8..a5e72ea 100644
  		;;
  	xiaomi,ax6000|\
  	xiaomi,redmi-ax5400)
-@@ -118,7 +172,7 @@ case "$FIRMWARE" in
+@@ -118,7 +236,7 @@
  		ath11k_remove_regdomain
  		;;
  	tplink,archer-ax53-v1)

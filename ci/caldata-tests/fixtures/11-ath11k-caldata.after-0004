@@ -1,0 +1,229 @@
+#!/bin/sh
+
+. /lib/functions/caldata.sh
+
+if [ -e /lib/firmware/$FIRMWARE ]; then
+	case "$(board_name)" in
+	tplink,archer-ax53-v1)
+		# never trust a stale file, it is re-validated and rewritten below
+		rm -f "/lib/firmware/$FIRMWARE"
+		;;
+	*)
+		exit 0
+		;;
+	esac
+fi
+
+# Extract the ART window for AX53 and only publish it when the structural
+# checks pass. On mismatch nothing is written to /lib/firmware, so ath11k
+# fails to load the radio instead of handing unverified data to the Q6.
+ax53_caldata() {
+	local off=$1
+	local size=$2
+	local tmp=/tmp/ax53-caldata.bin
+	local mtd got magic
+
+	[ $((off % 512)) -eq 0 ] || {
+		logger -t ath11k-caldata "AX53: offset 0x$(printf %x "$off") is not 512-byte aligned"
+		return 1
+	}
+
+	mtd=$(find_mtd_chardev "0:art")
+	if [ -z "$mtd" ]; then
+		logger -t ath11k-caldata "AX53: no MTD char device for 0:art"
+		return 1
+	fi
+
+	rm -f "$tmp"
+	if ! dd if="$mtd" of="$tmp" bs=512 skip=$((off / 512)) count=$((size / 512)) 2>/dev/null; then
+		logger -t ath11k-caldata "AX53: read error at ART+0x$(printf %x "$off")"
+		rm -f "$tmp"
+		return 1
+	fi
+
+	got=$(wc -c < "$tmp")
+	if [ "$got" -ne "$size" ]; then
+		logger -t ath11k-caldata "AX53: short read at ART+0x$(printf %x "$off"): $got of $size bytes"
+		rm -f "$tmp"
+		return 1
+	fi
+
+	magic=$(od -An -tx1 -N4 "$tmp" | tr -d ' \n')
+	if [ "$magic" != "01000404" ]; then
+		logger -t ath11k-caldata "AX53: bad magic at ART+0x$(printf %x "$off"): $magic (expected 01000404)"
+		rm -f "$tmp"
+		return 1
+	fi
+
+	mv -f "$tmp" "/lib/firmware/$FIRMWARE"
+}
+
+board=$(board_name)
+
+case "$FIRMWARE" in
+"ath11k/IPQ5018/hw1.0/board.bin"|\
+"ath11k/IPQ5018/hw1.0/cal-ahb-c000000.wifi.bin")
+	case "$board" in
+	cmcc,mr3000d-ci)
+		caldata_extract "0:art" 0x1000 0x20000
+		wlan_mac=$(mtd_get_mac_binary 0:art 12)
+		ath11k_patch_mac $wlan_mac 0
+		ath11k_set_macflag
+		ath11k_remove_regdomain
+		;;
+	elecom,wrc-x3000gs2|\
+	elecom,wrc-x3000gst2|\
+	iodata,wn-dax3000gr|\
+	zyxel,scr50axe)
+		caldata_extract "0:art" 0x1000 0x20000
+		wlan_mac=$(mtd_get_mac_ascii 0:appsblenv wifi0)
+		ath11k_patch_mac $wlan_mac 0
+		ath11k_set_macflag
+		;;
+	glinet,gl-b3000)
+		caldata_extract "0:art" 0x1000 0x20000
+		ath11k_patch_mac $(macaddr_add $(get_mac_label_dt) 3) 0
+		ath11k_set_macflag
+		;;
+	linksys,mr5500|\
+	linksys,mx2000|\
+	linksys,mx5500|\
+	linksys,spnmx56)
+		caldata_extract "0:art" 0x1000 0x20000
+		label_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
+		ath11k_patch_mac $(macaddr_add $label_mac 1) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	linksys,mx6200)
+		caldata_extract "0:art" 0x1000 0x20000
+		label_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
+		ath11k_patch_mac $(macaddr_add $label_mac 2) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	tplink,archer-ax55-v1)
+		caldata_extract "0:ART" 0x1000 0x20000
+		label_mac=$(get_mac_binary "/tmp/tp_data/default-mac" 0)
+		[ -n "$label_mac" ] && ath11k_patch_mac "$(macaddr_add "$label_mac" 2)" 0
+		ath11k_set_macflag
+		ath11k_remove_regdomain
+		;;
+	tplink,archer-ax53-v1)
+		ax53_caldata 0x1000 0x20000 || exit 1
+		;;
+	xiaomi,ax6000|\
+	xiaomi,redmi-ax5400)
+		caldata_extract "0:art" 0x1000 0x20000
+		;;
+	yuncore,ax830|\
+	yuncore,ax850)
+		caldata_extract "0:ART" 0x1000 0x20000
+		label_mac=$(mtd_get_mac_binary 0:ART 0)
+		ath11k_patch_mac $(macaddr_add $label_mac 2) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	esac
+	;;
+"ath11k/QCN6122/hw1.0/board.bin"|\
+"ath11k/QCN6122/hw1.0/cal-ahb-b00a040.wifi.bin")
+	case "$board" in
+	cmcc,mr3000d-ci)
+		caldata_extract "0:art" 0x26800 0x20000
+		wlan_mac=$(mtd_get_mac_binary 0:art 18)
+		ath11k_patch_mac $wlan_mac 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	elecom,wrc-x3000gs2|\
+	elecom,wrc-x3000gst2|\
+	iodata,wn-dax3000gr|\
+	zyxel,scr50axe)
+		caldata_extract "0:art" 0x26800 0x20000
+		wlan_mac=$(mtd_get_mac_ascii 0:appsblenv wifi1)
+		ath11k_patch_mac $wlan_mac 0
+		ath11k_set_macflag
+		;;
+	glinet,gl-b3000)
+		caldata_extract "0:art" 0x26800 0x20000
+		ath11k_patch_mac $(macaddr_add $(get_mac_label_dt) 4) 0
+		ath11k_set_macflag
+		;;
+	linksys,mx2000)
+		caldata_extract "0:art" 0x26800 0x20000
+		label_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
+		ath11k_patch_mac $(macaddr_add $label_mac 2) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	linksys,mx6200)
+		caldata_extract "0:art" 0x26800 0x20000
+		label_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
+		ath11k_patch_mac $(macaddr_add $label_mac 3) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	tplink,archer-ax55-v1)
+		caldata_extract "0:ART" 0x26800 0x20000
+		label_mac=$(get_mac_binary "/tmp/tp_data/default-mac" 0)
+		[ -n "$label_mac" ] && ath11k_patch_mac "$(macaddr_add "$label_mac" 3)" 0
+		ath11k_set_macflag
+		ath11k_remove_regdomain
+		;;
+	tplink,archer-ax53-v1)
+		ax53_caldata 0x26800 0x20000 || exit 1
+		;;
+	yuncore,ax830)
+		caldata_extract "0:ART" 0x4c000 0x20000
+		label_mac=$(mtd_get_mac_binary 0:ART 0)
+		ath11k_patch_mac $(macaddr_add $label_mac 3) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	esac
+	;;
+"ath11k/QCN6122/hw1.0/cal-ahb-b00b040.wifi.bin")
+	case "$board" in
+	linksys,mx6200)
+		caldata_extract "0:art" 0x4c000 0x20000
+		label_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
+		ath11k_patch_mac $(macaddr_add $label_mac 4) 0
+		ath11k_remove_regdomain
+		;;
+	zyxel,scr50axe)
+		caldata_extract "0:art" 0x4C000 0x20000
+		wlan_mac=$(mtd_get_mac_ascii 0:appsblenv wifi2)
+		ath11k_patch_mac $wlan_mac 0
+		ath11k_set_macflag
+		;;
+	esac
+	;;
+"ath11k/QCN9074/hw1.0/cal-pci-0000:01:00.0.bin")
+	case "$board" in
+	linksys,mr5500|\
+	linksys,mx5500|\
+	linksys,spnmx56)
+		caldata_extract "0:art" 0x26800 0x20000
+		label_mac=$(mtd_get_mac_ascii devinfo hw_mac_addr)
+		ath11k_patch_mac $(macaddr_add $label_mac 2) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	xiaomi,ax6000|\
+	xiaomi,redmi-ax5400)
+		caldata_extract "0:art" 0x26800 0x20000
+		;;
+	yuncore,ax850)
+		caldata_extract "0:ART" 0x26800 0x20000
+		label_mac=$(mtd_get_mac_binary 0:ART 0)
+		ath11k_patch_mac $(macaddr_add $label_mac 3) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+	esac
+	;;
+*)
+	exit 1
+	;;
+esac
