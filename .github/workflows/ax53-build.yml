@@ -299,6 +299,15 @@ jobs:
           tar -xjf busybox-1.38.0.tar.bz2
           cd busybox-1.38.0
           make defconfig
+          # BusyBox 1.38.0 defconfig enables tc, whose CBQ UAPI code no longer
+          # compiles with current kernel headers (CBQ was removed from Linux).
+          # It also enables od, which must be absent from the fail-closed smoke
+          # PATH and is not enabled in OpenWrt's default BusyBox config.
+          for sym in TC FEATURE_TC_INGRESS OD; do
+            if grep -q "^CONFIG_${sym}=y" .config; then
+              sed -i "s/^CONFIG_${sym}=y/# CONFIG_${sym} is not set/" .config
+            fi
+          done
           for sym in MKTEMP HEXDUMP DD WC MV RM LOGGER ASH; do
             if grep -q "^# CONFIG_${sym} is not set" .config; then
               sed -i "s/^# CONFIG_${sym} is not set/CONFIG_${sym}=y/" .config
@@ -307,7 +316,17 @@ jobs:
             fi
           done
           make oldconfig </dev/null >/dev/null 2>&1
+          for sym in MKTEMP HEXDUMP DD WC MV RM LOGGER ASH; do
+            grep -q "^CONFIG_${sym}=y$" .config || { echo "required BusyBox applet missing: $sym"; exit 1; }
+          done
+          for sym in TC OD; do
+            grep -q "^# CONFIG_${sym} is not set$" .config || { echo "BusyBox applet must be disabled: $sym"; exit 1; }
+          done
           make -j"$(nproc)"
+          if ./busybox --list | grep -qx od; then
+            echo "od applet unexpectedly built" >&2
+            exit 1
+          fi
 
       - name: Run BusyBox runtime smoke
         run: |
